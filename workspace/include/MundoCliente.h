@@ -15,7 +15,7 @@
 
 #include "Esfera.h"
 #include "Raqueta.h"
-
+#include "Socket.h"
 class CMundo
 {
 public:
@@ -39,15 +39,14 @@ public:
     	int puntos2;
     	int fd;
 
-    	// FIFO para recibir el estado desde el servidor
-   	int fdEstado;
-   	// FIFO para enviar comandos del teclado al servidor
-	int fdComandos;
+    	
    	// Almacena los datos recibidos hasta completar una linea
 	char bufferEstado[4096];
 
 	// Numero de bytes almacenados actualmente
 	int bytesEstado;
+	// PRACTICA 5: Comunicacion con el servidor
+	Socket socketServidor;
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

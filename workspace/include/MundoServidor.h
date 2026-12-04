@@ -15,7 +15,7 @@
 
 #include "Esfera.h"
 #include "Raqueta.h"
-
+#include "Socket.h"
 #include <pthread.h>
 class CMundo
 {
@@ -46,10 +46,13 @@ public:
     	int fd;
 
     	// FIFO de la practica 4: enviar el estado al cliente
-    	int fdEstado;
+    	//int fdEstado;
 
     	// FIFO de la practica 4: recibir comandos del cliente
     	int fdComandos;
+    	// PRACTICA 5: Comunicacion mediante sockets
+	Socket socketConexion;
+	Socket socketCliente;
     	// Identificador del hilo receptor
 	pthread_t thid1;
 	bool hiloCreado;

@@ -19,13 +19,14 @@ int main(int argc,char* argv[])
     	// Evitar que el servidor termine si se desconecta
     	// el cliente o el logger.
     	signal(SIGPIPE, SIG_IGN);
+    	mundo.Init();
 	//Inicializar el gestor de ventanas GLUT
 	//y crear la ventana
 	glutInit(&argc, argv);
 	glutInitWindowSize(800,600);
 	glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
-	glutCreateWindow("Mundo");
-
+	//glutCreateWindow("Mundo");
+	glutCreateWindow("Servidor - Practica 5");
 
 	glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE,GLUT_ACTION_GLUTMAINLOOP_RETURNS);
 

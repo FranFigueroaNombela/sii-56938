@@ -10,6 +10,7 @@ SET(COMMON_SRCS
     src/Plano.cpp
     src/Raqueta.cpp
     src/Vector2D.cpp
+    src/Socket.cpp
 )
 
 # Programa servidor

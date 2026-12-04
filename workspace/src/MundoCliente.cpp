@@ -7,6 +7,7 @@
 #include <fstream>
 #include "MundoCliente.h"
 #include<new>
+#include <iostream>
 //#include "glut.h"
 
 #include <GL/freeglut.h>
@@ -31,10 +32,10 @@
 CMundo::CMundo()
 {
     fd = -1;
-    fdEstado = -1;
+    //fdEstado = -1;
     pDatos = nullptr;
     bytesEstado = 0;
-    Init();
+    //Init();
 }
 
 CMundo::~CMundo()
@@ -45,6 +46,7 @@ CMundo::~CMundo()
         close(fd);
     }
     
+   /*
     // Cerrar la FIFO de comunicacion con el servidor
     if (fdEstado >= 0)
     {
@@ -54,8 +56,9 @@ CMundo::~CMundo()
     if (fdComandos >= 0)
     {
         close(fdComandos);
-    }
-    
+    }*/
+    // PRACTICA 5: Cerrar conexion TCP
+    socketServidor.Close();
     // Liberar memoria compartida
     if (pDatos != nullptr)
     {
@@ -171,46 +174,23 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {
+// PRACTICA 5: Recibir estado mediante TCP
 
-// Si la FIFO no se pudo abrir al iniciar,
-    // intentamos conectarnos de nuevo.
-    if (fdEstado == -1)
-    {
-        fdEstado = open("/tmp/tenis_estado",
-                        O_RDONLY | O_NONBLOCK);
-    }
+    if (!socketServidor.DatosDisponibles())
+   {
+   	return;
+   }
 
-    // Si seguimos sin conexion, no podemos leer.
-    if (fdEstado < 0)
-    {
-        return;
-    }
+   char datos[1024];
 
-    char datos[1024];
+   int recibidos = socketServidor.Receive(datos, sizeof(datos));
 
-    // Leer los bytes disponibles sin bloquear.
-    ssize_t recibidos = read(fdEstado, datos, sizeof(datos));
-
-    if (recibidos < 0)
-    {
-        if (errno != EAGAIN && errno != EWOULDBLOCK)
-        {
-            perror("Error al leer estado");
-            close(fdEstado);
-            fdEstado = -1;
-            fdComandos = -1;
-            bytesEstado = 0;
-        }
-        return;
-    }
-
-    // Si no hay escritor conectado, read puede
-    // devolver 0. Esperaremos nuevos datos.
-    if (recibidos == 0)
-    {
-        return;
-    }
-
+   if (recibidos <= 0)
+   {
+   	printf("Conexion con el servidor perdida\n");
+   	glutLeaveMainLoop();
+  	return;
+   }
     // Procesar los bytes recibidos uno a uno.
     for (ssize_t i = 0; i < recibidos; i++)
     {
@@ -438,34 +418,26 @@ void CMundo::OnTimer(int value)
 }
 
 
+
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
     // Solo enviamos las teclas de control del juego
-    if (key != 'w' && key != 's' && key != 'o' && key != 'l')
+    if (key != 'w' && key != 's' &&
+        key != 'o' && key != 'l')
     {
         return;
     }
 
-    // Si aun no estamos conectados, reintentamos
-    if (fdComandos == -1)
+    // PRACTICA 5: Enviar tecla mediante TCP
+    char tecla = key;
+
+    if (socketServidor.Send(&tecla, 1) == -1)
     {
-        fdComandos = open("/tmp/tenis_comandos",O_WRONLY | O_NONBLOCK);
-    }
-
-    // Enviar la tecla al servidor
-    if (fdComandos >= 0)
-    {
-        ssize_t enviados = write(fdComandos, &key, 1);
-
-        if (enviados == -1)
-        {
-            perror("Error al enviar comando");
-
-            close(fdComandos);
-            fdComandos = -1;
-        }
+        printf("Error al enviar comando\n");
+        glutLeaveMainLoop();
     }
 }
+
 
 
 void CMundo::Init()
@@ -518,6 +490,7 @@ void CMundo::Init()
     puntos1 = 0;
     puntos2 = 0;
 
+    /*
     // Conexion con el servidor
     fdEstado = open("/tmp/tenis_estado",
                     O_RDONLY | O_NONBLOCK);
@@ -546,7 +519,31 @@ void CMundo::Init()
     if (fdComandos == -1 && errno != ENXIO)
     {
         perror("Error al abrir la FIFO de comandos");
+    }*/
+
+// ==========================================
+// PRACTICA 5: CONEXION CON EL SERVIDOR
+// ==========================================
+
+    char ip[] = "127.0.0.1";
+    int puerto = 5000;
+
+    if (socketServidor.Connect(ip, puerto) == -1)
+    {
+    	printf("Error al conectar con el servidor\n");
+    	return;
     }
 
+    printf("Cliente conectado correctamente\n");
+// PRACTICA 5: Enviar nombre del cliente
+    char nombre[32] = {0};
 
+    std::cout << "Introduce tu nombre: ";
+    std::cin.getline(nombre, sizeof(nombre));
+
+    if (socketServidor.Send(nombre, sizeof(nombre)) == -1)
+    {
+    	printf("Error al enviar el nombre\n");
+    	return;
+    }
 }

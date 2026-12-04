@@ -32,7 +32,7 @@
 CMundo::CMundo()
 {
     fd = -1;
-    fdEstado = -1;
+    //fdEstado = -1;
     fdComandos = -1;
 
     pDatos = nullptr;
@@ -43,7 +43,7 @@ CMundo::CMundo()
     hiloCreado = false;
     // Inicializar el mutex
     pthread_mutex_init(&mutexComandos, nullptr);
-    Init();
+    //Init();
 }
 
 CMundo::~CMundo()
@@ -68,11 +68,15 @@ CMundo::~CMundo()
     {
         close(fd);
     }
+    /*
     // Cerrar la FIFO del estado del juego
     if (fdEstado >= 0)
     {
         close(fdEstado);
-    }
+    }*/
+    // PRACTICA 5: Cerrar los sockets
+    socketCliente.Close();
+    socketConexion.Close();
     // Liberar memoria compartida
     if (pDatos != nullptr)
     {
@@ -95,25 +99,9 @@ void* CMundo::hilo_comandos(void* argumento)
 
 void CMundo::RecibeComandosJugador()
 {
-    printf("Hilo de comandos iniciado.\n");
+    printf("Hilo de comandos TCP iniciado.\n");
 
-    // Crear la FIFO si todavia no existe
-    if (mkfifo("/tmp/tenis_comandos", 0666) == -1 && errno != EEXIST)
-    {
-        perror("Error al crear FIFO de comandos");
-        return;
-    }
-
-    // Abrir sin bloquear el hilo
-    int fdLectura = open("/tmp/tenis_comandos", O_RDONLY | O_NONBLOCK);
-
-    if (fdLectura == -1)
-    {
-        perror("Error al abrir FIFO de comandos");
-        return;
-    }
-
-    unsigned char tecla;
+    char tecla;
 
     while (true)
     {
@@ -125,34 +113,34 @@ void CMundo::RecibeComandosJugador()
         if (terminar)
             break;
 
-        ssize_t recibidos = read(fdLectura, &tecla, 1);
-
-        if (recibidos == 1)
+        // Comprobar si hay datos disponibles
+        if (socketCliente.DatosDisponibles())
         {
-            pthread_mutex_lock(&mutexComandos);
+            int recibidos = socketCliente.Receive(&tecla, 1);
 
-            teclaRecibida = tecla;
-            comandoPendiente = true;
+            if (recibidos == 1)
+            {
+                pthread_mutex_lock(&mutexComandos);
 
-            pthread_mutex_unlock(&mutexComandos);
+                teclaRecibida = tecla;
+                comandoPendiente = true;
+
+                pthread_mutex_unlock(&mutexComandos);
+            }
+            else
+            {
+                printf("Cliente desconectado.\n");
+                break;
+            }
         }
-        else if (recibidos == -1 &&
-                 errno != EAGAIN &&
-                 errno != EWOULDBLOCK &&
-                 errno != EINTR)
-        {
-            perror("Error al leer comandos");
-            break;
-        }
 
-        // Esperar 10 ms para no consumir CPU innecesariamente
+        // Evitar consumir CPU innecesariamente
         usleep(10000);
     }
 
-    close(fdLectura);
-
     printf("Hilo de comandos finalizado.\n");
 }
+
 
 void CMundo::InitGL()
 {
@@ -448,6 +436,7 @@ void CMundo::OnTimer(int value)
    }
  
  
+    /*
     // ==========================================
     // PRACTICA 4: ENVIAR EL ESTADO AL CLIENTE
     // ==========================================
@@ -509,7 +498,28 @@ void CMundo::OnTimer(int value)
                 }
             }
         }
+    }*/
+    
+// ==========================================
+// PRACTICA 5: ENVIAR ESTADO MEDIANTE TCP
+// ==========================================
+
+   char mensajeEstado[256];
+
+   // Preparar las posiciones y puntuaciones
+   int longitud = snprintf(mensajeEstado,sizeof(mensajeEstado),"%f %f %f %f %f %f %f %f %f %f %d %d\n",esfera.centro.x,esfera.centro.y,jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2,puntos1,puntos2);
+
+// Enviar el mensaje mediante el socket
+if (longitud > 0 &&
+    longitud < sizeof(mensajeEstado))
+{
+    if (socketCliente.Send(mensajeEstado, longitud) == -1)
+    {
+        printf("Error al enviar estado al cliente\n");
+        finPartida = true;
     }
+}
+
        // ==========================================
     // FINALIZAR PARTIDA
     // ==========================================
@@ -552,6 +562,7 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 
 void CMundo::Init()
 {
+    /*
     // Crear la FIFO para enviar el estado al cliente
     if (mkfifo("/tmp/tenis_estado", 0666) == -1)
     {
@@ -571,7 +582,7 @@ void CMundo::Init()
         {
             perror("Error al abrir la FIFO de estado");
         }
-    }
+    }*/
 
     Plano p;
 
@@ -675,6 +686,50 @@ void CMundo::Init()
         perror("Error al crear el hilo de comandos");
    }*/
    
+// ==========================================
+// PRACTICA 5: CONEXION MEDIANTE SOCKETS
+// ==========================================
+
+char ip[] = "127.0.0.1";
+int puerto = 5000;
+
+if (socketConexion.InitServer(ip, puerto) == -1)
+{
+    printf("Error al inicializar el servidor\n");
+    return;
+}
+
+printf("Servidor esperando conexion...\n");
+
+socketCliente = socketConexion.Accept();
+
+printf("Conexion aceptada por el servidor\n");
+
+// PRACTICA 5: Recibir nombre del cliente
+char nombre[32] = {0};
+int total = 0;
+
+while (total < sizeof(nombre))
+{
+    int recibidos = socketCliente.Receive(
+        nombre + total,
+        sizeof(nombre) - total
+    );
+
+    if (recibidos <= 0)
+    {
+        printf("Error al recibir el nombre\n");
+        return;
+    }
+
+    total += recibidos;
+}
+
+nombre[31] = '\0';
+
+printf("Cliente conectado: %s\n", nombre);
+
+
    int resultado = pthread_create(
     &thid1,
     nullptr,
