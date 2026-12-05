@@ -17,6 +17,27 @@
 #include "Raqueta.h"
 #include "Socket.h"
 #include <pthread.h>
+
+// Declaracion adelantada de CMundo
+class CMundo;
+
+// PRACTICA 5: Datos de cada cliente conectado
+struct DatosCliente
+{
+    CMundo* mundo;
+    Socket socket;
+    pthread_t hilo;
+
+    int numeroJugador;
+    char nombre[32];
+
+    unsigned char teclaRecibida;
+    bool comandoPendiente;
+    bool conectado;
+    bool hiloCreado;
+    bool desconectado;
+};
+
 class CMundo
 {
 public:
@@ -31,7 +52,14 @@ public:
 	// PRACTICA 4: recepcion de comandos del cliente
 	static void* hilo_comandos(void* argumento);
 	void RecibeComandosJugador();
-	
+
+	// PRACTICA 5: Version multicliente
+	static void* hilo_conexiones(void* argumento);
+	void AceptaClientes();
+
+	static void* hilo_cliente(void* argumento);
+	void RecibeComandosCliente(DatosCliente* cliente);
+
 	Esfera esfera;
 	std::vector<Plano> paredes;
 	Plano fondo_izq;
@@ -53,6 +81,14 @@ public:
     	// PRACTICA 5: Comunicacion mediante sockets
 	Socket socketConexion;
 	Socket socketCliente;
+
+	// PRACTICA 5: Version multicliente
+	std::vector<DatosCliente*> clientes;
+
+	pthread_t hiloConexion;
+	bool hiloConexionCreado;
+
+	pthread_mutex_t mutexClientes;
     	// Identificador del hilo receptor
 	pthread_t thid1;
 	bool hiloCreado;

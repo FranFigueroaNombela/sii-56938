@@ -92,6 +92,9 @@ Socket Socket::Accept()
 	}
 	return s;
 }
+
+
+
 int Socket::Send(char cad[], int length)
 {
     if (sock == INVALID_SOCKET)
@@ -101,14 +104,21 @@ int Socket::Send(char cad[], int length)
 
     while (total < length)
     {
-        int enviados = send(sock, cad + total,
-                            length - total, 0);
+        int enviados = send(
+            sock,
+            cad + total,
+            length - total,
+            MSG_DONTWAIT
+        );
+
+        if (enviados < 0 && errno == EINTR)
+        {
+            continue;
+        }
 
         if (enviados <= 0)
         {
-            if (enviados < 0 && errno == EINTR)
-                continue;
-
+            std::cout << "Send error" << std::endl;
             return -1;
         }
 
@@ -118,23 +128,31 @@ int Socket::Send(char cad[], int length)
     return total;
 }
 
+
+
 int Socket::Receive(char cad[], int length)
 {
     if (sock == INVALID_SOCKET)
         return -1;
 
-    int r;
+    int r = recv(sock, cad, length, 0);
 
-    do
+    if (r == SOCKET_ERROR || r == 0)
     {
-        r = recv(sock, cad, length, 0);
-    }
-    while (r < 0 && errno == EINTR);
-
-    if (r <= 0)
         return -1;
+    }
 
     return r;
+}
+
+
+
+void Socket::Shutdown()
+{
+    if (sock != INVALID_SOCKET)
+    {
+        shutdown(sock, SD_BOTH);
+    }
 }
 
 void Socket::Close()
@@ -146,6 +164,13 @@ void Socket::Close()
         sock = INVALID_SOCKET;
     }
 }
+
+bool Socket::IsValid() const
+{
+    return sock != INVALID_SOCKET;
+}
+
+
 bool Socket::DatosDisponibles()
 {
     if (sock == INVALID_SOCKET)

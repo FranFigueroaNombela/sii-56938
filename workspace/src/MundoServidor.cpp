@@ -44,45 +44,228 @@ CMundo::CMundo()
     // Inicializar el mutex
     pthread_mutex_init(&mutexComandos, nullptr);
     //Init();
+    // PRACTICA 5: Version multicliente
+    hiloConexionCreado = false;
+
+    pthread_mutex_init(&mutexClientes, nullptr);
 }
 
 CMundo::~CMundo()
 {
-
-    // Solicitar al hilo receptor que termine
+    // Solicitar la finalizacion de los hilos
     pthread_mutex_lock(&mutexComandos);
     terminarHilo = true;
     pthread_mutex_unlock(&mutexComandos);
 
-    // Esperar a que el hilo haya terminado
-    if (hiloCreado)
+    // Desbloquear el hilo de conexiones
+    socketConexion.Shutdown();
+
+    // Esperar al hilo de conexiones
+    if (hiloConexionCreado)
     {
-        pthread_join(thid1, nullptr);
+        pthread_join(hiloConexion, nullptr);
     }
 
-    // Liberar el mutex
+    // Desbloquear los hilos receptores
+    for (size_t i = 0; i < clientes.size(); i++)
+    {
+        clientes[i]->socket.Shutdown();
+    }
+
+    // Esperar a que terminen los hilos
+    for (size_t i = 0; i < clientes.size(); i++)
+    {
+        if (clientes[i]->hiloCreado)
+        {
+            pthread_join(clientes[i]->hilo, nullptr);
+        }
+    }
+
+    // Cerrar sockets y liberar memoria
+    for (size_t i = 0; i < clientes.size(); i++)
+    {
+        clientes[i]->socket.Close();
+        delete clientes[i];
+    }
+
+    clientes.clear();
+
+    // Cerrar socket de conexiones
+    socketConexion.Close();
+
+    // Liberar los mutex
+    pthread_mutex_destroy(&mutexClientes);
     pthread_mutex_destroy(&mutexComandos);
 
-    // Cerrar la FIFO si se ha abierto correctamente
+    // Cerrar FIFO del logger
     if (fd >= 0)
     {
         close(fd);
     }
-    /*
-    // Cerrar la FIFO del estado del juego
-    if (fdEstado >= 0)
-    {
-        close(fdEstado);
-    }*/
-    // PRACTICA 5: Cerrar los sockets
-    socketCliente.Close();
-    socketConexion.Close();
+
     // Liberar memoria compartida
     if (pDatos != nullptr)
     {
+        pDatos->finPartida = 1;
+
         pDatos->~DatosMemCompartida();
-    	munmap(pDatos, sizeof(DatosMemCompartida));
+
+        munmap(pDatos, sizeof(DatosMemCompartida));
     }
+}
+
+
+void* CMundo::hilo_conexiones(void* argumento)
+{
+    CMundo* mundo = static_cast<CMundo*>(argumento);
+
+    mundo->AceptaClientes();
+
+    return nullptr;
+}
+
+void* CMundo::hilo_cliente(void* argumento)
+{
+    DatosCliente* cliente =
+        static_cast<DatosCliente*>(argumento);
+
+    cliente->mundo->RecibeComandosCliente(cliente);
+
+    return nullptr;
+}
+
+
+void CMundo::AceptaClientes()
+{
+    printf("Hilo de conexiones iniciado.\n");
+
+    for (int i = 0; i < 2; i++)
+    {
+
+    	// Comprobar si debemos finalizar
+	pthread_mutex_lock(&mutexComandos);
+	bool terminar = terminarHilo;
+	pthread_mutex_unlock(&mutexComandos);
+
+	if (terminar)
+	{
+    	break;
+	}
+        DatosCliente* cliente = new DatosCliente{};
+
+        cliente->mundo = this;
+        cliente->numeroJugador = i + 1;
+
+        cliente->teclaRecibida = 0;
+        cliente->comandoPendiente = false;
+        cliente->conectado = false;
+        cliente->hiloCreado = false;
+	cliente->desconectado = false;
+        printf("Esperando al jugador %d...\n",
+               cliente->numeroJugador);
+
+        cliente->socket = socketConexion.Accept();
+        if (!cliente->socket.IsValid())
+	{
+    		delete cliente;
+    		break;
+	}
+
+        // Incorporar el cliente al vector
+        pthread_mutex_lock(&mutexClientes);
+
+        clientes.push_back(cliente);
+
+        int resultado = pthread_create(
+            &cliente->hilo,
+            nullptr,
+            CMundo::hilo_cliente,
+            cliente
+        );
+
+        if (resultado == 0)
+        {
+            cliente->hiloCreado = true;
+        }
+        else
+        {
+            printf("Error al crear el hilo del cliente\n");
+            cliente->desconectado = true;
+            cliente->socket.Close();
+        }
+
+        pthread_mutex_unlock(&mutexClientes);
+    }
+
+    printf("Hilo de conexiones finalizado.\n");
+}
+
+
+void CMundo::RecibeComandosCliente(DatosCliente* cliente)
+{
+    // Recibir el nombre del cliente
+    int total = 0;
+
+    while (total < sizeof(cliente->nombre))
+    {
+        int recibidos = cliente->socket.Receive(
+            cliente->nombre + total,
+            sizeof(cliente->nombre) - total
+        );
+
+       if (recibidos <= 0)
+{
+    printf("Error al recibir el nombre\n");
+
+    pthread_mutex_lock(&mutexClientes);
+    cliente->desconectado = true;
+    pthread_mutex_unlock(&mutexClientes);
+
+    return;
+}
+        total += recibidos;
+    }
+
+    cliente->nombre[31] = '\0';
+
+    printf("Jugador %d conectado: %s\n",
+           cliente->numeroJugador,
+           cliente->nombre);
+
+    pthread_mutex_lock(&mutexClientes);
+    cliente->conectado = false;
+    cliente->desconectado = true;
+    pthread_mutex_unlock(&mutexClientes);
+    char tecla;
+
+    while (true)
+    {
+        pthread_mutex_lock(&mutexComandos);
+        bool terminar = terminarHilo;
+        pthread_mutex_unlock(&mutexComandos);
+
+        if (terminar)
+            break;
+
+        int recibidos = cliente->socket.Receive(&tecla, 1);
+
+        if (recibidos <= 0)
+            break;
+
+        pthread_mutex_lock(&mutexComandos);
+
+        cliente->teclaRecibida = tecla;
+        cliente->comandoPendiente = true;
+
+        pthread_mutex_unlock(&mutexComandos);
+    }
+
+    pthread_mutex_lock(&mutexClientes);
+    cliente->conectado = false;
+    pthread_mutex_unlock(&mutexClientes);
+
+    printf("Hilo del jugador %d finalizado.\n",
+           cliente->numeroJugador);
 }
 
 
@@ -251,11 +434,67 @@ void CMundo::OnTimer(int value)
 {
     // Indica si la partida ha terminado
     bool finPartida = false;
-    
+
+// PRACTICA 5: Gestionar jugadores conectados
+
+// PRACTICA 5: Gestionar jugadores conectados
+static bool partidaIniciada = false;
+
+int jugadoresConectados = 0;
+bool jugadorDesconectado = false;
+
+pthread_mutex_lock(&mutexClientes);
+
+for (size_t i = 0; i < clientes.size(); i++)
+{
+    if (clientes[i]->conectado)
+    {
+        jugadoresConectados++;
+    }
+
+    if (clientes[i]->desconectado)
+    {
+        jugadorDesconectado = true;
+    }
+}
+
+pthread_mutex_unlock(&mutexClientes);
+
+// Finalizar si un jugador se desconecta
+if (jugadorDesconectado ||
+    (partidaIniciada && jugadoresConectados < 2))
+{
+    printf("Un jugador se ha desconectado.\n");
+
+    if (pDatos != nullptr)
+    {
+        pDatos->finPartida = 1;
+    }
+
+    glutLeaveMainLoop();
+    return;
+}
+
+// Esperar a los dos jugadores
+if (jugadoresConectados < 2)
+{
+    return;
+}
+
+// Iniciar la partida
+if (!partidaIniciada)
+{
+    partidaIniciada = true;
+
+    printf("Los dos jugadores estan conectados.\n");
+    printf("Comienza la partida.\n");
+}
+
+
     // ==========================================
     // PRACTICA 4: PROCESAR COMANDOS DEL CLIENTE
     // ==========================================
-
+/*
     unsigned char tecla = 0;
     bool hayComando = false;
 
@@ -275,8 +514,50 @@ void CMundo::OnTimer(int value)
     if (hayComando)
     {
         OnKeyboardDown(tecla, 0, 0);
-    }
+    }*/
 
+
+// PRACTICA 5: Procesar comandos de los clientes
+
+pthread_mutex_lock(&mutexClientes);
+pthread_mutex_lock(&mutexComandos);
+
+for (size_t i = 0; i < clientes.size(); i++)
+{
+    DatosCliente* cliente = clientes[i];
+
+    if (cliente->conectado && cliente->comandoPendiente)
+    {
+        unsigned char tecla = cliente->teclaRecibida;
+
+        cliente->comandoPendiente = false;
+
+        // Jugador 1: raqueta izquierda
+        if (cliente->numeroJugador == 1)
+        {
+            if (tecla == 'w')
+                jugador1.velocidad.y = 4;
+
+            if (tecla == 's')
+                jugador1.velocidad.y = -4;
+        }
+
+        // Jugador 2: raqueta derecha
+        if (cliente->numeroJugador == 2)
+        {
+            if (tecla == 'o')
+                jugador2.velocidad.y = 4;
+
+            if (tecla == 'l')
+                jugador2.velocidad.y = -4;
+        }
+    }
+}
+
+pthread_mutex_unlock(&mutexComandos);
+pthread_mutex_unlock(&mutexClientes);
+
+/*
     //CAMBIO DE PRACTICA 3
      if (pDatos != nullptr)
     {
@@ -292,8 +573,8 @@ void CMundo::OnTimer(int value)
         {
             jugador1.velocidad.y = 0;
         }
-    }
-    
+    }*/
+
     // Movimiento de los jugadores y la pelota
     jugador1.Mueve(0.025f);
     jugador2.Mueve(0.025f);
@@ -424,8 +705,8 @@ void CMundo::OnTimer(int value)
             }
         }
     }
-    
-    
+
+
     //CAMBIO DE PRACTCA 3
     if (pDatos != nullptr)
    {
@@ -434,8 +715,8 @@ void CMundo::OnTimer(int value)
      pDatos->raqueta1.y1 = jugador1.y1;
      pDatos->raqueta1.y2 = jugador1.y2;
    }
- 
- 
+
+
     /*
     // ==========================================
     // PRACTICA 4: ENVIAR EL ESTADO AL CLIENTE
@@ -499,7 +780,7 @@ void CMundo::OnTimer(int value)
             }
         }
     }*/
-    
+
 // ==========================================
 // PRACTICA 5: ENVIAR ESTADO MEDIANTE TCP
 // ==========================================
@@ -509,16 +790,39 @@ void CMundo::OnTimer(int value)
    // Preparar las posiciones y puntuaciones
    int longitud = snprintf(mensajeEstado,sizeof(mensajeEstado),"%f %f %f %f %f %f %f %f %f %f %d %d\n",esfera.centro.x,esfera.centro.y,jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2,puntos1,puntos2);
 
-// Enviar el mensaje mediante el socket
+
+// PRACTICA 5: Enviar estado a todos los clientes
 if (longitud > 0 &&
     longitud < sizeof(mensajeEstado))
 {
-    if (socketCliente.Send(mensajeEstado, longitud) == -1)
+    std::vector<DatosCliente*> destinos;
+
+    pthread_mutex_lock(&mutexClientes);
+
+    for (size_t i = 0; i < clientes.size(); i++)
     {
-        printf("Error al enviar estado al cliente\n");
-        finPartida = true;
+        if (clientes[i]->conectado)
+        {
+            destinos.push_back(clientes[i]);
+        }
+    }
+
+    pthread_mutex_unlock(&mutexClientes);
+
+    for (size_t i = 0; i < destinos.size(); i++)
+    {
+        DatosCliente* cliente = destinos[i];
+
+        if (cliente->socket.Send(mensajeEstado, longitud) == -1)
+        {
+            printf("Error al enviar estado al jugador %d\n",
+                   cliente->numeroJugador);
+
+            finPartida = true;
+        }
     }
 }
+
 
        // ==========================================
     // FINALIZAR PARTIDA
@@ -535,7 +839,7 @@ if (longitud > 0 &&
         // Cerrar el bucle grafico del servidor
         glutLeaveMainLoop();
     }
-    
+
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
@@ -644,7 +948,7 @@ void CMundo::Init()
     {
         perror("Error al abrir la FIFO");
     }
-    
+
     // --------------------------------------
     // CODIGO PROYECCION EN MEMORIA
     // --------------------------------------
@@ -685,11 +989,12 @@ void CMundo::Init()
    {
         perror("Error al crear el hilo de comandos");
    }*/
-   
+
 // ==========================================
 // PRACTICA 5: CONEXION MEDIANTE SOCKETS
 // ==========================================
 
+/*
 char ip[] = "127.0.0.1";
 int puerto = 5000;
 
@@ -744,5 +1049,36 @@ printf("Cliente conectado: %s\n", nombre);
    else
    {
     fprintf(stderr, "Error al crear el hilo: %d\n", resultado);
-  }
+  }*/
+
+
+// ========================================
+// PRACTICA 5: VERSION MULTICLIENTE
+// ========================================
+
+char ip[] = "127.0.0.1";
+int puerto = 5000;
+
+if (socketConexion.InitServer(ip, puerto) == -1)
+{
+    printf("Error al inicializar el servidor\n");
+    return;
+}
+
+printf("Servidor preparado para recibir clientes...\n");
+
+// Crear el hilo de aceptacion de conexiones
+int resultado = pthread_create(&hiloConexion,nullptr,CMundo::hilo_conexiones,this);
+
+if (resultado == 0)
+{
+    hiloConexionCreado = true;
+}
+else
+{
+    fprintf(stderr,
+            "Error al crear el hilo de conexiones: %d\n",
+            resultado);
+}
+
 }

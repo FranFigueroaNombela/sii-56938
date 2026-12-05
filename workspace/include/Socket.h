@@ -38,6 +38,10 @@ public:
 	int InitServer(char ip[],int port);
 	Socket Accept();
 	void Close();
+	
+	// PRACTICA 5: Gestion de conexiones concurrentes
+	void Shutdown();
+	bool IsValid() const;
 
 	int Send(char cad[],int length);
 	int Receive(char cad[],int length);
