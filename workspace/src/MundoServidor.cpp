@@ -34,7 +34,7 @@ CMundo::CMundo()
     fd = -1;
     //fdEstado = -1;
     fdComandos = -1;
-
+    modalidad = 2;
     pDatos = nullptr;
     // Variables compartidas entre hilos
     teclaRecibida = 0;
@@ -139,7 +139,9 @@ void CMundo::AceptaClientes()
 {
     printf("Hilo de conexiones iniciado.\n");
 
-    for (int i = 0; i < 2; i++)
+   int numeroClientes = modalidad;
+
+   for (int i = 0; i < numeroClientes; i++)
     {
 
     	// Comprobar si debemos finalizar
@@ -154,8 +156,15 @@ void CMundo::AceptaClientes()
         DatosCliente* cliente = new DatosCliente{};
 
         cliente->mundo = this;
-        cliente->numeroJugador = i + 1;
-
+        if (modalidad == 1)
+	{
+    	cliente->numeroJugador = 2;
+	}
+	else
+	{
+  	  cliente->numeroJugador = i + 1;
+	}
+       
         cliente->teclaRecibida = 0;
         cliente->comandoPendiente = false;
         cliente->conectado = false;
@@ -233,9 +242,11 @@ void CMundo::RecibeComandosCliente(DatosCliente* cliente)
            cliente->nombre);
 
     pthread_mutex_lock(&mutexClientes);
-    cliente->conectado = false;
-    cliente->desconectado = true;
-    pthread_mutex_unlock(&mutexClientes);
+
+cliente->conectado = true;
+cliente->desconectado = false;
+
+pthread_mutex_unlock(&mutexClientes);
     char tecla;
 
     while (true)
@@ -260,9 +271,12 @@ void CMundo::RecibeComandosCliente(DatosCliente* cliente)
         pthread_mutex_unlock(&mutexComandos);
     }
 
-    pthread_mutex_lock(&mutexClientes);
-    cliente->conectado = false;
-    pthread_mutex_unlock(&mutexClientes);
+  pthread_mutex_lock(&mutexClientes);
+
+cliente->conectado = false;
+cliente->desconectado = true;
+
+pthread_mutex_unlock(&mutexClientes);
 
     printf("Hilo del jugador %d finalizado.\n",
            cliente->numeroJugador);
@@ -461,8 +475,7 @@ for (size_t i = 0; i < clientes.size(); i++)
 pthread_mutex_unlock(&mutexClientes);
 
 // Finalizar si un jugador se desconecta
-if (jugadorDesconectado ||
-    (partidaIniciada && jugadoresConectados < 2))
+if (jugadorDesconectado || (partidaIniciada && jugadoresConectados < modalidad))
 {
     printf("Un jugador se ha desconectado.\n");
 
@@ -476,7 +489,7 @@ if (jugadorDesconectado ||
 }
 
 // Esperar a los dos jugadores
-if (jugadoresConectados < 2)
+if (jugadoresConectados < modalidad)
 {
     return;
 }
@@ -486,7 +499,7 @@ if (!partidaIniciada)
 {
     partidaIniciada = true;
 
-    printf("Los dos jugadores estan conectados.\n");
+    printf("Todos los clientes necesarios estan conectados.\n");
     printf("Comienza la partida.\n");
 }
 
@@ -557,23 +570,22 @@ for (size_t i = 0; i < clientes.size(); i++)
 pthread_mutex_unlock(&mutexComandos);
 pthread_mutex_unlock(&mutexClientes);
 
-/*
-    //CAMBIO DE PRACTICA 3
-     if (pDatos != nullptr)
+// Control del bot en modalidad 1
+if (modalidad == 1 && pDatos != nullptr)
+{
+    if (pDatos->accion == 1)
     {
-        if (pDatos->accion == 1)
-        {
-            OnKeyboardDown('w', 0, 0);
-        }
-        else if (pDatos->accion == -1)
-        {
-            OnKeyboardDown('s', 0, 0);
-        }
-        else
-        {
-            jugador1.velocidad.y = 0;
-        }
-    }*/
+        OnKeyboardDown('w', 0, 0);
+    }
+    else if (pDatos->accion == -1)
+    {
+        OnKeyboardDown('s', 0, 0);
+    }
+    else
+    {
+        jugador1.velocidad.y = 0;
+    }
+}
 
     // Movimiento de los jugadores y la pelota
     jugador1.Mueve(0.025f);
@@ -866,6 +878,36 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 
 void CMundo::Init()
 {
+
+printf("\n");
+printf("================================\n");
+printf("       TENIS - PRACTICA 5\n");
+printf("================================\n");
+printf("1. Jugador contra BOT\n");
+printf("2. Jugador contra jugador\n");
+
+do
+{
+    printf("Selecciona modalidad (1 o 2): ");
+
+    if (scanf("%d", &modalidad) != 1)
+    {
+        modalidad = 0;
+
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF)
+        {
+        }
+
+        if (c == EOF)
+        {
+            modalidad = 2;
+            break;
+        }
+    }
+
+} while (modalidad != 1 && modalidad != 2);
+
     /*
     // Crear la FIFO para enviar el estado al cliente
     if (mkfifo("/tmp/tenis_estado", 0666) == -1)

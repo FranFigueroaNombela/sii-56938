@@ -89,6 +89,9 @@ public:
 	bool hiloConexionCreado;
 
 	pthread_mutex_t mutexClientes;
+	
+	// Modalidad de juego
+	int modalidad;
     	// Identificador del hilo receptor
 	pthread_t thid1;
 	bool hiloCreado;
